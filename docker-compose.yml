@@ -1,0 +1,53 @@
+version: "3.9"
+
+services:
+
+  traefik:
+    image: traefik:v3.0
+    container_name: traefik
+    command:
+      - "--api.dashboard=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "80:80"
+      - "8080:8080" # Dashboard
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.traefik.rule=Host(`traefik.localhost`)"
+      - "traefik.http.routers.traefik.service=api@internal"
+      - "traefik.http.routers.traefik.entrypoints=web"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - traefik-net
+
+  microservicio-externo:
+    image: microservicio-externo:latest
+    container_name: microservicio-externo
+    expose:
+      - "9090"
+    labels:
+      - "traefik.enable=true"
+
+      # Router
+      - "traefik.http.routers.externo.rule=PathPrefix(`/api/v1/externo`)"
+      - "traefik.http.routers.externo.entrypoints=web"
+
+      # Middleware (RATE LIMIT)
+      - "traefik.http.middlewares.externo-ratelimit.ratelimit.average=5"
+      - "traefik.http.middlewares.externo-ratelimit.ratelimit.burst=10"
+      - "traefik.http.middlewares.externo-ratelimit.ratelimit.period=1s"
+
+      # Asaciar middleware al router
+      - "traefik.http.routers.externo.middlewares=externo-ratelimit"
+
+      # Service
+      - "traefik.http.services.externo.loadbalancer.server.port=9090"
+    networks:
+      - traefik-net
+
+networks:
+  traefik-net:
+    driver: bridge
